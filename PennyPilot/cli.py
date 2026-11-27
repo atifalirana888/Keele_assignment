@@ -51,3 +51,29 @@ def dashboard(service: FinanceService) -> None:
             print(f"  {item['category']:<17} {money_display(item['spent'])} / "
                   f"{money_display(item['limit'])}  ({item['percent']:.0f}%) — {flag}")
     print(RULE)
+
+    
+def add_transaction(service: FinanceService) -> None:
+    print("\n  ADD TRANSACTION")
+    kind = ask("Type (income/expense)", "expense").lower()
+    if kind not in ("income", "expense"):
+        raise ValidationError("Type must be income or expense.")
+    fields = {
+        "date": ask("Date YYYY-MM-DD", date.today().isoformat()),
+        "kind": kind,
+        "category": select_category(kind),
+        "description": ask("Description"),
+        "amount": ask("Amount (e.g. 12.50)"),
+        "note": ask("Note (optional)"),
+    }
+    t = service.add_transaction(**fields)
+    print(f"✓ Added {t.description} ({money_display(t.amount)}), ID: {t.id}")
+
+
+def select_transaction(service: FinanceService) -> str:
+    """Show recent entries to make choosing the stable ID straightforward."""
+    recent = service.list_transactions()[:12]
+    print("\n  Recent entries (copy an ID to select):")
+    for t in recent:
+        print(f"    {t.id}  {t.date}  {t.description[:28]:28}  {money_display(t.amount)}")
+    return ask("Transaction ID")
