@@ -52,7 +52,7 @@ def dashboard(service: FinanceService) -> None:
                   f"{money_display(item['limit'])}  ({item['percent']:.0f}%) — {flag}")
     print(RULE)
 
-    
+
 def add_transaction(service: FinanceService) -> None:
     print("\n  ADD TRANSACTION")
     kind = ask("Type (income/expense)", "expense").lower()
@@ -77,3 +77,24 @@ def select_transaction(service: FinanceService) -> str:
     for t in recent:
         print(f"    {t.id}  {t.date}  {t.description[:28]:28}  {money_display(t.amount)}")
     return ask("Transaction ID")
+
+def edit_transaction(service: FinanceService) -> None:
+    transaction_id = select_transaction(service)
+    t = service.get_transaction(transaction_id)
+    print(f"\n  EDIT {t.description} — leave a value blank to keep it")
+    kind = ask("Type (income/expense)", t.kind).lower()
+    if kind not in ("income", "expense"):
+        raise ValidationError("Type must be income or expense.")
+    updated = {
+        "date": ask("Date YYYY-MM-DD", t.date),
+        "kind": kind,
+        "category": select_category(kind, t.category),
+        "description": ask("Description", t.description),
+        "amount": ask("Amount", str(t.amount)),
+        "note": t.note,
+    }
+    note_change = input("Note (Enter = keep, /clear = remove, or type replacement): ").strip()
+    if note_change:
+        updated["note"] = "" if note_change == "/clear" else note_change
+    result = service.edit_transaction(transaction_id, **updated)
+    print(f"✓ Updated {result.description} ({money_display(result.amount)})")
