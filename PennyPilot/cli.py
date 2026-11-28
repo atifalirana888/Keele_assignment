@@ -109,3 +109,26 @@ def delete_transaction(service: FinanceService) -> None:
         print("✓ Transaction deleted.")
     else:
         print("Deletion cancelled.")
+
+def view_budgets(service: FinanceService) -> None:
+    month = ask_month(service.preferred_month())
+    summary = service.summarize(month)
+    print(f"\n  BUDGETS FOR {month}\n{RULE}")
+    print(f"  {'Category':20} {'Limit':>15} {'Spent':>15} {'Left':>15}   Status")
+    for b in summary["budgets"]:
+        print(f"  {b['category']:20} {money_display(b['limit']):>15} "
+              f"{money_display(b['spent']):>15} {money_display(b['remaining']):>15}   "
+              f"{'OVER' if b['over'] else 'On track'}")
+    if not summary["budgets"]:
+        print("  No budgets for this month. Use menu option 7 to create one.")
+    print(f"  Unbudgeted spending: {money_display(summary['unbudgeted_spending'])}")
+    print(RULE)
+
+
+def set_budget(service: FinanceService) -> None:
+    month = ask_month(service.preferred_month())
+    category = select_category("expense")
+    existing = service.get_budgets(month).get(category)
+    amount = ask("Monthly limit", str(existing) if existing else "")
+    value = service.set_budget(month, category, amount)
+    print(f"✓ {month} {category} limit set to {money_display(value)}")
