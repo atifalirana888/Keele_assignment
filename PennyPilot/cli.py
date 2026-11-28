@@ -132,10 +132,14 @@ def set_budget(service: FinanceService) -> None:
     amount = ask("Monthly limit", str(existing) if existing else "")
     value = service.set_budget(month, category, amount)
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
     print(f"✓ {month} {category} limit set to {money_display(value)}")
 =======
     print(f"✓ {month} {category} limit set to {money_display(value)}")
 
+=======
+    print(f"✓ {month} {category} limit set to {money_display(value)}")
+>>>>>>> Stashed changes
 
 def remove_budget(service: FinanceService) -> None:
     month = ask_month(service.preferred_month())
@@ -146,6 +150,7 @@ def remove_budget(service: FinanceService) -> None:
     print("Configured: " + ", ".join(categories))
     category = ask("Category to remove")
     service.remove_budget(month, category)
+<<<<<<< Updated upstream
     print("✓ Budget removed (transactions are unchanged).")
 
 
@@ -195,4 +200,7 @@ def run(service: FinanceService) -> None:
         except (EOFError, KeyboardInterrupt):
             print("\nExiting safely. Any completed changes were saved.")
             return
+>>>>>>> Stashed changes
+=======
+    print("✓ Budget removed (transactions are unchanged).")
 >>>>>>> Stashed changes
