@@ -138,8 +138,9 @@ def remove_budget(service: FinanceService) -> None:
     categories = service.get_budgets(month)
     if not categories:
         print("No budgets found for that month.")
-        return
+    return
     print("Configured: " + ", ".join(categories))
     category = ask("Category to remove")
     service.remove_budget(month, category)
     print("✓ Budget removed (transactions are unchanged).")
+    print(f"✓ {month} {category} limit set to {money_display(value)}")
