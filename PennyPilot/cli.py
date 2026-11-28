@@ -166,4 +166,3 @@ def export_csv(service: FinanceService) -> None:
         return
     count = service.export_csv(destination, **filters)
     print(f"✓ Exported {count} entries to {destination.resolve()}")
-
