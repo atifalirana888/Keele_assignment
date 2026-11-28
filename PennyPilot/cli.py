@@ -98,3 +98,14 @@ def edit_transaction(service: FinanceService) -> None:
         updated["note"] = "" if note_change == "/clear" else note_change
     result = service.edit_transaction(transaction_id, **updated)
     print(f"✓ Updated {result.description} ({money_display(result.amount)})")
+
+
+def delete_transaction(service: FinanceService) -> None:
+    transaction_id = select_transaction(service)
+    t = service.get_transaction(transaction_id)
+    confirmed = ask(f"Delete '{t.description}' worth {money_display(t.amount)}? (yes/no)", "no")
+    if confirmed.casefold() == "yes":
+        service.delete_transaction(transaction_id)
+        print("✓ Transaction deleted.")
+    else:
+        print("Deletion cancelled.")
