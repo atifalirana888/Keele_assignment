@@ -166,3 +166,57 @@ def export_csv(service: FinanceService) -> None:
         return
     count = service.export_csv(destination, **filters)
     print(f"✓ Exported {count} entries to {destination.resolve()}")
+
+
+class dashboard:
+    ...
+
+ACTIONS = {
+    "1": dashboard, "2": lambda service: print_transactions(service, prompt_filters()),
+    "3": add_transaction, "4": edit_transaction, "5": delete_transaction,
+    "6": view_budgets, "7": set_budget, "8": remove_budget, "9": export_csv,
+}
+
+
+def run(service: FinanceService) -> None:
+    print("\n" + "═" * 85)
+    print("  P E N N Y P I L O T  /  Personal finance, clearly organised")
+    print("═" * 85)
+    print(f"  Data: {service.path.resolve()}")
+    while True:
+        print("\n  1  Monthly dashboard       6  View monthly budgets")
+        print("  2  Search / sort entries   7  Set or update budget")
+        print("  3  Add transaction         8  Remove budget")
+        print("  4  Edit transaction        9  Export filtered CSV")
+        print("  5  Delete transaction      0  Exit")
+        try:
+            choice = ask("\nChoose an option")
+            if choice == "0":
+                print("Goodbye! Your changes have been saved automatically.")
+                return
+            if choice not in ACTIONS:
+                print("Please choose a number from 0 to 9.")
+                continue
+            try:
+                ACTIONS[choice](service)
+            except (ValidationError, DataFileError, OSError) as exc:
+                print(f"! {exc}")
+        except (EOFError, KeyboardInterrupt):
+            print("\nExiting safely. Any completed changes were saved.")
+            return
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="PennyPilot command-line finance tracker")
+    add_data_arguments(parser)
+    args = parser.parse_args()
+    try:
+        service = open_service(args)
+    except (DataFileError, OSError) as exc:
+        parser.exit(1, f"Data file error: {exc}\n")
+    run(service)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
