@@ -16,6 +16,7 @@ from pennypilot.models import (
 from pennypilot.service import FinanceService, SORT_OPTIONS, ZERO
 from pennypilot.storage import DataFileError
 
+# Restrained palette: ink/navy, teal, and warm coral, with generous white space.
 INK = "#17243B"
 MUTED = "#748199"
 SIDEBAR = "#217b7e"
@@ -80,3 +81,40 @@ def metric_card(parent, caption: str, value: str, detail: str, color: str, icon:
     label(inner, value, size=20, weight="bold", bg=WHITE).pack(anchor="w", pady=(14, 6))
     label(inner, detail, size=9, color=MUTED, bg=WHITE).pack(anchor="w")
     return card
+
+
+class ScrollArea(tk.Frame):
+
+    def __init__(self, parent):
+        super().__init__(parent, bg=BACKGROUND)
+        self.canvas = tk.Canvas(self, bg=BACKGROUND, highlightthickness=0, bd=0)
+        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.bar.set)
+        self.bar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas, bg=BACKGROUND)
+        self.window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", self._resize_region)
+        self.canvas.bind("<Configure>", self._resize_width)
+        self.canvas.bind("<Enter>", lambda _e: self._wheel(True))
+        self.canvas.bind("<Leave>", lambda _e: self._wheel(False))
+
+    def _resize_region(self, _event=None):
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _resize_width(self, event):
+        self.canvas.itemconfigure(self.window, width=event.width)
+
+    def _wheel(self, bind: bool) -> None:
+        if bind:
+            self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
+            self.canvas.bind_all("<Button-4>", self._on_mousewheel)
+            self.canvas.bind_all("<Button-5>", self._on_mousewheel)
+        else:
+            self.canvas.unbind_all("<MouseWheel>")
+            self.canvas.unbind_all("<Button-4>")
+            self.canvas.unbind_all("<Button-5>")
+
+    def _on_mousewheel(self, event):
+        amount = -1 if getattr(event, "num", None) == 4 else 1 if getattr(event, "num", None) == 5 else (-(event.delta // 120))
+        self.canvas.yview_scroll(amount, "units")
