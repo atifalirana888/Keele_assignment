@@ -285,3 +285,117 @@ class PennyPilotApp(tk.Tk):
         else:
             self._header("Getting started", "Your quick guide to PennyPilot.", month=False)
             self._build_about()
+
+    def _build_overview(self) -> None:
+        try:
+            summary = self.service.summarize(self.month_var.get())
+        except ValidationError as exc:
+            messagebox.showerror("Invalid month", str(exc), parent=self)
+            return
+        area = ScrollArea(self.content)
+        area.pack(fill="both", expand=True)
+        body = area.inner
+        actions = tk.Frame(body, bg=BACKGROUND)
+        actions.pack(fill="x", pady=(1, 19))
+        label(actions, "MONTHLY SNAPSHOT", size=9, color=MUTED, weight="bold").pack(side="left")
+        button(actions, "+  Add transaction", self.open_transaction_editor).pack(side="right")
+        cards = tk.Frame(body, bg=BACKGROUND)
+        cards.pack(fill="x", pady=(0, 18))
+        metrics = (
+            ("Total income", money_display(summary["income"]), "Money received this month", TEAL, "↗"),
+            ("Total spending", money_display(summary["expenses"]), "Money spent this month", CORAL, "↘"),
+            ("Net balance", money_display(summary["balance"]), "Income minus spending", BLUE, "≈"),
+        )
+        for i, args in enumerate(metrics):
+            metric_card(cards, *args).pack(side="left", fill="both", expand=True, padx=(0, 12 if i < 2 else 0))
+        split = tk.Frame(body, bg=BACKGROUND)
+        split.pack(fill="x", pady=(0, 18))
+        split.grid_columnconfigure(0, weight=3)
+        split.grid_columnconfigure(1, weight=2)
+        spend_card = panel(split)
+        spend_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        self._heading(spend_card, "Spending breakdown", "Where your money went this month")
+        spend = summary["spending_by_category"]
+        if spend:
+            longest = max(spend.values())
+            for index, (category, amount) in enumerate(list(spend.items())[:6]):
+                self._progress_row(spend_card, category, money_display(amount),
+                                   float(amount / longest), BAR_PALETTE[index % len(BAR_PALETTE)])
+        else:
+            self._empty_message(spend_card, "No expenses yet", "Add an expense to see your spending breakdown.")
+        tk.Frame(spend_card, bg=WHITE, height=15).pack()
+        budget_card = panel(split)
+        budget_card.grid(row=0, column=1, sticky="nsew")
+        self._heading(budget_card, "Budget health", "Your spending against planned limits")
+        if summary["budgets"]:
+            over = sum(1 for b in summary["budgets"] if b["over"])
+            sticker = tk.Frame(budget_card, bg=CORAL_LIGHT if over else TEAL_LIGHT)
+            sticker.pack(fill="x", padx=21, pady=(3, 14))
+            label(sticker, f"{'!  ' + str(over) + ' over limit' if over else '✓  All budgets on track'}",
+                  size=10, color=CORAL if over else TEAL, weight="bold",
+                  bg=CORAL_LIGHT if over else TEAL_LIGHT).pack(anchor="w", padx=12, pady=13)
+            for row in summary["budgets"][:4]:
+                self._progress_row(budget_card, row["category"],
+                                   f"{row['percent']:.0f}%", min(1.0, float(row["percent"]) / 100),
+                                   CORAL if row["over"] else TEAL)
+        else:
+            self._empty_message(budget_card, "No budgets planned", "Create a monthly limit to keep spending in check.")
+        button(budget_card, "View all budgets   →", lambda: self.show_page("budgets"), kind="light").pack(anchor="w", padx=21, pady=(10, 20))
+
+        recent_card = panel(body)
+        recent_card.pack(fill="x", pady=(0, 23))
+        heading = tk.Frame(recent_card, bg=WHITE)
+        heading.pack(fill="x", padx=23, pady=(19, 13))
+        label(heading, "Latest activity", size=13, weight="bold", bg=WHITE).pack(side="left")
+        button(heading, "View all  →", lambda: self.show_page("transactions"), kind="light").pack(side="right")
+        recent = self.service.list_transactions(month=self.month_var.get())[:5]
+        if not recent:
+            self._empty_message(recent_card, "Nothing recorded for this month", "Use Add transaction to get started.")
+        for index, t in enumerate(recent):
+            row = tk.Frame(recent_card, bg=WHITE)
+            row.pack(fill="x", padx=23, pady=(8, 10))
+            symbol = "↗" if t.kind == "income" else "↘"
+            tile = tk.Label(row, text=symbol, bg=TEAL_LIGHT if t.kind == "income" else CORAL_LIGHT,
+                            fg=TEAL if t.kind == "income" else CORAL,
+                            font=("Segoe UI", 13, "bold"), width=3, pady=8)
+            tile.pack(side="left", padx=(0, 12))
+            detail = tk.Frame(row, bg=WHITE)
+            detail.pack(side="left", fill="x", expand=True)
+            label(detail, t.description, size=10, weight="bold", bg=WHITE).pack(anchor="w")
+            label(detail, f"{t.category}   ·   {t.date}", size=9, bg=WHITE, color=MUTED).pack(anchor="w", pady=(2, 0))
+            label(row, f"{'+' if t.kind == 'income' else '−'}{money_display(t.amount)}",
+                  size=11, color=TEAL if t.kind == "income" else INK, weight="bold", bg=WHITE).pack(side="right")
+            if index < len(recent) - 1:
+                tk.Frame(recent_card, bg=LINE, height=1).pack(fill="x", padx=23)
+        tk.Frame(recent_card, height=11, bg=WHITE).pack()
+
+    def _heading(self, parent, title: str, subtitle: str) -> None:
+        frame = tk.Frame(parent, bg=WHITE)
+        frame.pack(fill="x", padx=21, pady=(20, 20))
+        label(frame, title, size=13, weight="bold", bg=WHITE).pack(anchor="w")
+        label(frame, subtitle, size=9, color=MUTED, bg=WHITE).pack(anchor="w", pady=(4, 0))
+
+    def _progress_row(self, parent, name: str, value: str, fraction: float, color: str) -> None:
+        frame = tk.Frame(parent, bg=WHITE)
+        frame.pack(fill="x", padx=21, pady=(0, 17))
+        line = tk.Frame(frame, bg=WHITE)
+        line.pack(fill="x")
+        label(line, name, size=9, bg=WHITE, weight="bold").pack(side="left")
+        label(line, value, size=9, bg=WHITE, color=MUTED).pack(side="right")
+        canvas = tk.Canvas(frame, height=9, highlightthickness=0, bg=WHITE)
+        canvas.pack(fill="x", pady=(8, 0))
+        def draw(event):
+            canvas.delete("all")
+            width = max(2, event.width)
+            canvas.create_rectangle(0, 0, width, 9, fill="#E9EFF5", outline="")
+            fill = max(0, int(width * min(1.0, fraction)))
+            if fill:
+                canvas.create_rectangle(0, 0, fill, 9, fill=color, outline="")
+        canvas.bind("<Configure>", draw)
+
+    def _empty_message(self, parent, title: str, subtitle: str) -> None:
+        box = tk.Frame(parent, bg=WHITE)
+        box.pack(fill="x", padx=21, pady=(14, 22))
+        label(box, "○", size=21, color="#BBC7D5", bg=WHITE).pack(anchor="w")
+        label(box, title, size=10, weight="bold", bg=WHITE).pack(anchor="w", pady=(7, 2))
+        label(box, subtitle, size=9, color=MUTED, bg=WHITE, wraplength=300).pack(anchor="w")
