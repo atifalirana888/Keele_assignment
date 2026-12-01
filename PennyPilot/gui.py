@@ -399,3 +399,214 @@ class PennyPilotApp(tk.Tk):
         label(box, "○", size=21, color="#BBC7D5", bg=WHITE).pack(anchor="w")
         label(box, title, size=10, weight="bold", bg=WHITE).pack(anchor="w", pady=(7, 2))
         label(box, subtitle, size=9, color=MUTED, bg=WHITE, wraplength=300).pack(anchor="w")
+
+    def _build_transactions(self) -> None:
+        controls = panel(self.content)
+        controls.pack(fill="x", pady=(0, 15))
+        searchrow = tk.Frame(controls, bg=WHITE)
+        searchrow.pack(fill="x", padx=19, pady=(17, 12))
+        label(searchrow, "SEARCH & FILTER", size=9, weight="bold", color=MUTED, bg=WHITE).pack(side="left")
+        button(searchrow, "+  Add new", self.open_transaction_editor).pack(side="right")
+        filters = tk.Frame(controls, bg=WHITE)
+        filters.pack(fill="x", padx=19, pady=(0, 16))
+        self.search_entry = tk.Entry(filters, textvariable=self.search_var, bg="#F8FAFD", fg=INK,
+                                     font=("Segoe UI", 10), relief="flat", highlightthickness=1,
+                                     highlightbackground=LINE, highlightcolor=TEAL)
+        self.search_entry.pack(side="left", fill="x", expand=True, ipady=10, padx=(0, 9))
+        self.search_entry.bind("<Return>", lambda _e: self._refresh_transactions())
+        self.search_entry.bind("<KeyRelease>", lambda _e: self.after_idle(self._refresh_transactions))
+        kind = ttk.Combobox(filters, textvariable=self.kind_var,
+                            values=("All types", "Income", "Expense"), state="readonly",
+                            width=12, style="Pilot.TCombobox")
+        kind.pack(side="left", padx=(0, 8))
+        kind.bind("<<ComboboxSelected>>", lambda _e: self._refresh_transactions())
+        categories = ttk.Combobox(filters, textvariable=self.category_var,
+                                  values=("All categories", *dict.fromkeys((*EXPENSE_CATEGORIES, *INCOME_CATEGORIES))),
+                                  state="readonly", width=16, style="Pilot.TCombobox")
+        categories.pack(side="left", padx=(0, 8))
+        categories.bind("<<ComboboxSelected>>", lambda _e: self._refresh_transactions())
+        self.sort_combo = ttk.Combobox(filters, textvariable=self.sort_var,
+                                       values=tuple(SORT_OPTIONS.values()), state="readonly",
+                                       width=18, style="Pilot.TCombobox")
+        self.sort_combo.pack(side="left")
+        self.sort_combo.bind("<<ComboboxSelected>>", lambda _e: self._refresh_transactions())
+
+        toolbar = tk.Frame(self.content, bg=BACKGROUND)
+        toolbar.pack(fill="x", pady=(1, 13))
+        self.count_label = label(toolbar, "", size=10, weight="bold")
+        self.count_label.pack(side="left")
+        self.amount_label = label(toolbar, "", size=9, color=MUTED)
+        self.amount_label.pack(side="left", padx=(16, 0))
+        button(toolbar, "Export CSV", self._export_csv, kind="light").pack(side="right")
+        button(toolbar, "Delete selected", self._delete_selected, kind="danger").pack(side="right", padx=(0, 8))
+        button(toolbar, "Edit selected", self._edit_selected, kind="neutral").pack(side="right", padx=(0, 8))
+
+        table_panel = panel(self.content)
+        table_panel.pack(fill="both", expand=True, pady=(0, 4))
+        self.tree = ttk.Treeview(
+            table_panel, columns=("date", "type", "category", "description", "amount", "note"),
+            show="headings", style="Pilot.Treeview", selectmode="browse",
+        )
+        widths = {"date": 104, "type": 85, "category": 130, "description": 200, "amount": 119, "note": 150}
+        for name, width in widths.items():
+            self.tree.heading(name, text=name.upper())
+            self.tree.column(name, width=width, minwidth=65,
+                             anchor="e" if name == "amount" else "w", stretch=name in ("description", "note"))
+        self.tree.tag_configure("income", foreground=TEAL)
+        self.tree.tag_configure("expense", foreground=INK)
+        scrollbar = ttk.Scrollbar(table_panel, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.bind("<Double-1>", lambda _e: self._edit_selected())
+        self.tree.bind("<Delete>", lambda _e: self._delete_selected())
+        self._refresh_transactions()
+
+    def _filters(self) -> dict:
+        kind = self.kind_var.get().lower().replace("all types", "all")
+        category = self.category_var.get().replace("All categories", "all")
+        sort = next((key for key, val in SORT_OPTIONS.items() if val == self.sort_var.get()), "newest")
+        return {"month": None if self.month_var.get() == "*" else self.month_var.get(),
+                "kind": kind, "category": category,
+                "search": self.search_var.get(), "sort": sort}
+
+    def _refresh_transactions(self) -> None:
+        if not hasattr(self, "tree") or not self.tree.winfo_exists():
+            return
+        try:
+            self.filtered_rows = self.service.list_transactions(**self._filters())
+        except ValidationError as exc:
+            self._status(str(exc))
+            return
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        total_income = ZERO
+        total_expense = ZERO
+        for t in self.filtered_rows:
+            if t.kind == "income":
+                total_income += t.amount
+            else:
+                total_expense += t.amount
+            self.tree.insert("", "end", iid=t.id, tags=(t.kind,), values=(
+                t.date, t.kind.title(), t.category, t.description,
+                ("+" if t.kind == "income" else "−") + money_display(t.amount),
+                t.note or "—",
+            ))
+        self.count_label.configure(text=f"{len(self.filtered_rows)} transactions")
+        self.amount_label.configure(text=f"Income {money_display(total_income)}   ·   Spending {money_display(total_expense)}")
+
+    def _selected_id(self) -> str | None:
+        if not hasattr(self, "tree") or not self.tree.winfo_exists():
+            return None
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Select a transaction", "Select one row in the table first.", parent=self)
+            return None
+        return selected[0]
+
+    def _edit_selected(self) -> None:
+        selected = self._selected_id()
+        if selected:
+            self.open_transaction_editor(selected)
+
+    def _delete_selected(self) -> None:
+        selected = self._selected_id()
+        if not selected:
+            return
+        t = self.service.get_transaction(selected)
+        if not messagebox.askyesno(
+            "Confirm deletion", f"Delete '{t.description}' ({money_display(t.amount)})?\n\nThis cannot be undone.",
+            icon="warning", parent=self,
+        ):
+            return
+        try:
+            self.service.delete_transaction(selected)
+            self._status(f"Deleted {t.description}  ·  Saved")
+            self.show_page(self.current_page)
+        except (ValidationError, DataFileError, OSError) as exc:
+            messagebox.showerror("Could not delete", str(exc), parent=self)
+
+    def _export_csv(self) -> None:
+        destination = filedialog.asksaveasfilename(
+            parent=self, title="Export filtered transactions", defaultextension=".csv",
+            initialfile=f"pennypilot_{self.month_var.get()}.csv",
+            filetypes=[("CSV spreadsheet", "*.csv"), ("All files", "*.*")],
+        )
+        if not destination:
+            return
+        try:
+            count = self.service.export_csv(destination, **self._filters())
+            self._status(f"Exported {count} transactions  ·  {destination}")
+            messagebox.showinfo("Export complete", f"Saved {count} transactions to:\n{destination}", parent=self)
+        except (ValidationError, OSError) as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self)
+
+    def _build_budgets(self) -> None:
+        try:
+            summary = self.service.summarize(self.month_var.get())
+        except ValidationError as exc:
+            messagebox.showerror("Invalid month", str(exc), parent=self)
+            return
+        scroll = ScrollArea(self.content)
+        scroll.pack(fill="both", expand=True)
+        body = scroll.inner
+        actions = tk.Frame(body, bg=BACKGROUND)
+        actions.pack(fill="x", pady=(2, 18))
+        label(actions, "MAKE A PLAN FOR EACH CATEGORY", size=9, color=MUTED, weight="bold").pack(side="left")
+        button(actions, "+  Create budget", self.open_budget_editor).pack(side="right")
+        cards = tk.Frame(body, bg=BACKGROUND)
+        cards.pack(fill="x", pady=(0, 17))
+        for index, spec in enumerate((
+            ("Total planned", money_display(summary["total_budget"]), "Combined monthly limits", BLUE, "≡"),
+            ("Spent on planned", money_display(summary["budgeted_spending"]), "Expenses in budgeted categories", CORAL, "↘"),
+            ("Not yet planned", money_display(summary["unbudgeted_spending"]), "Spending outside your budgets", TEAL, "+"),
+        )):
+            metric_card(cards, *spec).pack(side="left", fill="both", expand=True, padx=(0, 12 if index < 2 else 0))
+        frame = panel(body)
+        frame.pack(fill="x", pady=(0, 22))
+        self._heading(frame, "Your category budgets", f"Tracking limits for {self.month_var.get()}")
+        if not summary["budgets"]:
+            self._empty_message(frame, "Start with your first budget", "Set a monthly cap for groceries, shopping or another expense category.")
+            button(frame, "Set your first limit", self.open_budget_editor).pack(anchor="w", padx=21, pady=(0, 23))
+            return
+        for budget in summary["budgets"]:
+            section = tk.Frame(frame, bg=WHITE)
+            section.pack(fill="x", padx=21, pady=(0, 17))
+            title_row = tk.Frame(section, bg=WHITE)
+            title_row.pack(fill="x")
+            label(title_row, budget["category"], size=11, weight="bold", bg=WHITE).pack(side="left")
+            button(title_row, "Remove", lambda c=budget["category"]: self._remove_budget(c),
+                   kind="danger").pack(side="right")
+            button(title_row, "Edit limit", lambda c=budget["category"]: self.open_budget_editor(c),
+                   kind="light").pack(side="right", padx=(0, 8))
+            amount_row = tk.Frame(section, bg=WHITE)
+            amount_row.pack(fill="x", pady=(6, 0))
+            label(amount_row, f"{money_display(budget['spent'])} spent of {money_display(budget['limit'])}",
+                  color=MUTED, size=9, bg=WHITE).pack(side="left")
+            label(amount_row, f"{budget['percent']:.0f}%  ·  {'Over budget' if budget['over'] else 'On track'}",
+                  color=CORAL if budget["over"] else TEAL, size=9, weight="bold", bg=WHITE).pack(side="right")
+            canvas = tk.Canvas(section, height=11, bg=WHITE, highlightthickness=0)
+            canvas.pack(fill="x", pady=(10, 8))
+            fraction = min(1.0, float(budget["percent"]) / 100)
+            color = CORAL if budget["over"] else TEAL
+            def redraw(event, bar=canvas, amount=fraction, fill=color):
+                bar.delete("all")
+                width = event.width
+                bar.create_rectangle(0, 0, width, 11, fill="#E9EFF5", outline="")
+                if amount:
+                    bar.create_rectangle(0, 0, width * amount, 11, fill=fill, outline="")
+            canvas.bind("<Configure>", redraw)
+            tk.Frame(frame, bg=LINE, height=1).pack(fill="x", padx=21, pady=(0, 15))
+        label(frame, "Limits apply to one month only. Expenses are calculated automatically from transactions.",
+              size=9, color=MUTED, bg=WHITE, wraplength=630).pack(anchor="w", padx=21, pady=(0, 20))
+
+    def _remove_budget(self, category: str) -> None:
+        month = self.month_var.get()
+        if not messagebox.askyesno("Remove budget", f"Remove {category} budget for {month}?\nYour transactions will be kept.", parent=self):
+            return
+        try:
+            self.service.remove_budget(month, category)
+            self._status(f"Removed {category} limit  ·  Saved")
+            self.show_page(self.current_page)
+        except (ValidationError, DataFileError, OSError) as exc:
+            messagebox.showerror("Cannot remove budget", str(exc), parent=self)
