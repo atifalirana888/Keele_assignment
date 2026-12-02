@@ -1,4 +1,4 @@
-Generative AI acknowledgement: parts of this code were created with assistance from OpenAI ChatGPT and were reviewed and understood by the author, as declared in the submission.
+Generative AI acknowledgement: parts of this code were created with Claude's assistance and were reviewed and understood by the author, as declared in the submission.
 # PennyPilot
 
 A private, offline personal finance tracker. PennyPilot lets you record income and expenses, set monthly category budgets, search and filter your history, and export your records to CSV.
