@@ -724,3 +724,82 @@ class PennyPilotApp(tk.Tk):
         button(footer, "Cancel", editor.destroy, kind="neutral").pack(side="right", padx=(0, 9))
         editor.bind("<Escape>", lambda _e: editor.destroy())
         description_entry.focus_set()
+
+    def open_budget_editor(self, category: str | None = None) -> None:
+        month = self.month_var.get()
+        try:
+            validate_month(month)
+        except ValidationError as exc:
+            messagebox.showwarning("Check month", str(exc), parent=self)
+            return
+        editor = tk.Toplevel(self)
+        editor.title("Set monthly budget")
+        editor.configure(bg=WHITE)
+        editor.resizable(False, False)
+        editor.transient(self)
+        editor.grab_set()
+        self._center_dialog(editor, 450, 350)
+        header = tk.Frame(editor, bg=SIDEBAR)
+        header.pack(fill="x")
+        label(header, "Set a monthly limit", size=17, color=WHITE, bg=SIDEBAR, weight="bold").pack(anchor="w", padx=27, pady=(22, 4))
+        label(header, f"PLAN FOR {month}", size=9, color="#9EB6CB", bg=SIDEBAR, weight="bold").pack(anchor="w", padx=27, pady=(0, 20))
+        form = tk.Frame(editor, bg=WHITE)
+        form.pack(fill="x", padx=27, pady=(24, 2))
+        label(form, "EXPENSE CATEGORY", size=9, color=MUTED, weight="bold", bg=WHITE).pack(anchor="w", pady=(0, 7))
+        category_var = tk.StringVar(value=category or "Groceries")
+        selector = ttk.Combobox(form, textvariable=category_var, values=EXPENSE_CATEGORIES,
+                                state="readonly", style="Pilot.TCombobox")
+        selector.pack(fill="x", pady=(0, 17))
+        label(form, "MONTHLY LIMIT (£)", size=9, color=MUTED, weight="bold", bg=WHITE).pack(anchor="w", pady=(0, 7))
+        existing = self.service.get_budgets(month)
+        amount_var = tk.StringVar(value=str(existing.get(category_var.get(), "")))
+        def category_changed(_event=None):
+            amount_var.set(str(existing.get(category_var.get(), "")))
+        selector.bind("<<ComboboxSelected>>", category_changed)
+        amount = tk.Entry(form, textvariable=amount_var, font=("Segoe UI", 12), fg=INK, bg="#F8FAFD",
+                          relief="flat", highlightthickness=1, highlightbackground=LINE,
+                          highlightcolor=TEAL)
+        amount.pack(fill="x", ipady=10)
+        footer = tk.Frame(editor, bg=WHITE)
+        footer.pack(fill="x", padx=27, pady=(23, 17))
+        def save() -> None:
+            try:
+                self.service.set_budget(month, category_var.get(), amount_var.get())
+            except (ValidationError, DataFileError, OSError) as exc:
+                messagebox.showwarning("Check your budget", str(exc), parent=editor)
+                return
+            editor.destroy()
+            self._status(f"Saved {category_var.get()} budget for {month}")
+            self.show_page(self.current_page)
+        button(footer, "Save budget", save).pack(side="right")
+        button(footer, "Cancel", editor.destroy, kind="neutral").pack(side="right", padx=(0, 8))
+        editor.bind("<Escape>", lambda _e: editor.destroy())
+        amount.focus_set()
+
+    def _center_dialog(self, dialog: tk.Toplevel, width: int, height: int) -> None:
+        self.update_idletasks()
+        x = self.winfo_rootx() + max(10, (self.winfo_width() - width) // 2)
+        y = self.winfo_rooty() + max(10, (self.winfo_height() - height) // 2)
+        dialog.geometry(f"{width}x{height}+{x}+{y}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="PennyPilot desktop GUI")
+    add_data_arguments(parser)
+    args = parser.parse_args()
+    try:
+        service = open_service(args)
+    except (DataFileError, OSError) as exc:
+        print(f"Could not open PennyPilot data: {exc}", file=sys.stderr)
+        return 1
+    try:
+        app = PennyPilotApp(service)
+        app.mainloop()
+    except tk.TclError as exc:
+        print(f"Tkinter could not start: {exc}\nThis app requires a desktop display.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
