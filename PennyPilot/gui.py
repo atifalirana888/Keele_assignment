@@ -610,3 +610,117 @@ class PennyPilotApp(tk.Tk):
             self.show_page(self.current_page)
         except (ValidationError, DataFileError, OSError) as exc:
             messagebox.showerror("Cannot remove budget", str(exc), parent=self)
+
+    def _build_about(self) -> None:
+        area = ScrollArea(self.content)
+        area.pack(fill="both", expand=True)
+        body = area.inner
+        welcome = panel(body)
+        welcome.pack(fill="x", pady=(0, 17))
+        label(welcome, "Good decisions start with a clear view.", size=20, weight="bold", bg=WHITE).pack(anchor="w", padx=25, pady=(26, 9))
+        label(welcome, "PennyPilot keeps your income, expenses, categories and monthly limits in one private place.",
+              size=11, bg=WHITE, color=MUTED, wraplength=710).pack(anchor="w", padx=25)
+        button(welcome, "+  Record a transaction", self.open_transaction_editor).pack(anchor="w", padx=25, pady=(20, 27))
+        steps = (
+            ("01", "Record an income or expense", "Select Transactions → Add new, then enter a date, category, amount and description."),
+            ("02", "Explore spending", "Use the Overview chart or search, sort and filter the transaction table."),
+            ("03", "Set monthly limits", "Open Budgets and set a limit for groceries, housing or any expense category."),
+            ("04", "Export your records", "Choose Export CSV in Transactions; the exported file reflects the current filters."),
+            ("05", "Use the terminal too", "Run python cli.py (or python cli.py --demo) to access the very same records."),
+        )
+        for number, title, detail in steps:
+            card = panel(body)
+            card.pack(fill="x", pady=(0, 10))
+            row = tk.Frame(card, bg=WHITE)
+            row.pack(fill="x", padx=23, pady=17)
+            label(row, number, size=15, color=TEAL, weight="bold", bg=WHITE).pack(side="left", padx=(0, 25))
+            copy = tk.Frame(row, bg=WHITE)
+            copy.pack(side="left", fill="x", expand=True)
+            label(copy, title, size=11, weight="bold", bg=WHITE).pack(anchor="w")
+            label(copy, detail, size=9, bg=WHITE, color=MUTED, wraplength=780).pack(anchor="w", pady=(5, 0))
+        label(body, "KEYBOARD SHORTCUTS   Ctrl+N  Add transaction      Ctrl+F  Find transactions",
+              size=9, color=MUTED, weight="bold").pack(anchor="w", pady=(12, 25))
+
+    def open_transaction_editor(self, transaction_id: str | None = None) -> None:
+        try:
+            existing = self.service.get_transaction(transaction_id) if transaction_id else None
+        except ValidationError as exc:
+            messagebox.showerror("Transaction unavailable", str(exc), parent=self)
+            return
+        editor = tk.Toplevel(self)
+        editor.title("Edit transaction" if existing else "New transaction")
+        editor.configure(bg=WHITE)
+        editor.resizable(False, False)
+        editor.transient(self)
+        editor.grab_set()
+        self._center_dialog(editor, 495, 630)
+        header = tk.Frame(editor, bg=SIDEBAR)
+        header.pack(fill="x")
+        label(header, "Edit transaction" if existing else "Add a transaction", size=18,
+              weight="bold", bg=SIDEBAR, color=WHITE).pack(anchor="w", padx=28, pady=(23, 4))
+        label(header, "Keep every pound accounted for.", size=10, bg=SIDEBAR,
+              color="#BDCDDC").pack(anchor="w", padx=28, pady=(0, 20))
+        footer = tk.Frame(editor, bg=WHITE)
+        footer.pack(side="bottom", fill="x", padx=29, pady=(10, 23))
+        fields = tk.Frame(editor, bg=WHITE)
+        fields.pack(fill="both", expand=True, padx=29, pady=(23, 5))
+        vars = {
+            "date": tk.StringVar(value=existing.date if existing else date.today().isoformat()),
+            "kind": tk.StringVar(value=(existing.kind if existing else "expense")),
+            "category": tk.StringVar(value=existing.category if existing else "Groceries"),
+            "description": tk.StringVar(value=existing.description if existing else ""),
+            "amount": tk.StringVar(value=str(existing.amount) if existing else ""),
+        }
+
+        def make_entry(caption: str, variable: tk.StringVar):
+            label(fields, caption.upper(), size=9, color=MUTED, weight="bold", bg=WHITE).pack(anchor="w", pady=(0, 6))
+            control = tk.Entry(fields, textvariable=variable, bg="#F8FAFD", fg=INK,
+                               font=("Segoe UI", 11), relief="flat", highlightthickness=1,
+                               highlightbackground=LINE, highlightcolor=TEAL)
+            control.pack(fill="x", ipady=8, pady=(0, 14))
+            return control
+
+        label(fields, "TYPE", size=9, color=MUTED, weight="bold", bg=WHITE).pack(anchor="w", pady=(0, 5))
+        type_selector = ttk.Combobox(fields, textvariable=vars["kind"],
+                                     values=("expense", "income"), state="readonly",
+                                     style="Pilot.TCombobox")
+        type_selector.pack(fill="x", pady=(0, 14))
+        label(fields, "CATEGORY", size=9, color=MUTED, weight="bold", bg=WHITE).pack(anchor="w", pady=(0, 5))
+        category_selector = ttk.Combobox(fields, textvariable=vars["category"], state="readonly",
+                                         style="Pilot.TCombobox")
+        category_selector.pack(fill="x", pady=(0, 14))
+        def refresh_category(_event=None):
+            allowed = categories_for(vars["kind"].get())
+            category_selector.configure(values=allowed)
+            if vars["category"].get() not in allowed:
+                vars["category"].set(allowed[0])
+        type_selector.bind("<<ComboboxSelected>>", refresh_category)
+        refresh_category()
+        date_entry = make_entry("Date (YYYY-MM-DD)", vars["date"])
+        description_entry = make_entry("Description", vars["description"])
+        amount_entry = make_entry("Amount (£)", vars["amount"])
+        label(fields, "NOTE (OPTIONAL)", size=9, color=MUTED, weight="bold", bg=WHITE).pack(anchor="w", pady=(0, 6))
+        note_entry = tk.Text(fields, height=2, bg="#F8FAFD", fg=INK, font=("Segoe UI", 10),
+                             relief="flat", highlightthickness=1, highlightbackground=LINE,
+                             highlightcolor=TEAL, padx=8, pady=7, wrap="word")
+        note_entry.pack(fill="x")
+        if existing:
+            note_entry.insert("1.0", existing.note)
+        def save() -> None:
+            data = {name: variable.get() for name, variable in vars.items()}
+            data["note"] = note_entry.get("1.0", "end-1c")
+            try:
+                if existing:
+                    self.service.edit_transaction(existing.id, **data)
+                else:
+                    self.service.add_transaction(**data)
+            except (ValidationError, DataFileError, OSError) as exc:
+                messagebox.showwarning("Please check your entry", str(exc), parent=editor)
+                return
+            editor.destroy()
+            self._status(f"{'Updated' if existing else 'Added'} {data['description']}  ·  Saved")
+            self.show_page(self.current_page)
+        button(footer, "Save changes" if existing else "Save transaction", save).pack(side="right")
+        button(footer, "Cancel", editor.destroy, kind="neutral").pack(side="right", padx=(0, 9))
+        editor.bind("<Escape>", lambda _e: editor.destroy())
+        description_entry.focus_set()
